@@ -105,6 +105,8 @@ Re-running normally re-pays for every agent. `resumeFromRunId` avoids that:
 
 Every run journals each settled `agent()` call beside its script as `<run id>.workflow.jsonl`, and the resume replays the **unchanged prefix** of that journal. It is a prefix and not a lookup table on purpose: a later call that still matches came from a run whose earlier stages no longer exist, so its recorded answer was produced downstream of work that has changed.
 
+An entry records why a call failed as well as that it did, so a run that lost an agent to an error can still be read after the session and its card are gone. A gate's message is kept to its first 2 KB.
+
 Four things it will not do:
 
 - **Cross sessions.** The journal is keyed to the session that wrote it. Restart pi and the run id is dead — you get `No workflow run "<id>" in this session.`

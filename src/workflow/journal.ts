@@ -58,6 +58,15 @@ export interface WorkflowJournalEntry {
   /** The agent's answer, when it had one. */
   text?: string;
   /**
+   * Why the call failed, when it did.
+   *
+   * Without it the journal records that something failed and nothing else, so
+   * the error the card showed dies with the session that showed it — which is
+   * the one thing a run that lost an agent to an error is read for afterwards.
+   * A gate's output can be long, so the caller keeps only the head of it.
+   */
+  error?: string;
+  /**
    * Whether the call continued an earlier child (`agent({ resume })`).
    *
    * A replayed agent leaves no session behind in the run that replays it — the
@@ -141,6 +150,27 @@ export function readJournal(path: string): WorkflowJournalEntry[] {
   return entries;
 }
 
+/**
+ * How much of a failure's message the journal keeps.
+ *
+ * A gate reports the whole of its command's output, and the journal is read by a
+ * human and by a resume, neither of which needs all of it. Two kilobytes is the
+ * head that names the cause.
+ */
+export const JOURNAL_ERROR_LIMIT = 2_000;
+
+/**
+ * The `error` a failed entry carries.
+ *
+ * Normalized here rather than at two call sites: the card shows
+ * `result.error ?? "Agent failed."`, and the journal has to say the same thing
+ * or the two disagree about the same failure.
+ */
+export function journalError(error: string | undefined): string {
+  const message = error?.trim() || "Agent failed.";
+  return message.length > JOURNAL_ERROR_LIMIT ? `${message.slice(0, JOURNAL_ERROR_LIMIT)}…` : message;
+}
+
 /** Append one settled call. Failure to write is not failure to run. */
 export function appendJournal(path: string, entry: WorkflowJournalEntry): void {
   try {
@@ -159,6 +189,7 @@ function isEntry(value: unknown): value is WorkflowJournalEntry {
     typeof entry.key === "string" &&
     typeof entry.ok === "boolean" &&
     (entry.text === undefined || typeof entry.text === "string") &&
+    (entry.error === undefined || typeof entry.error === "string") &&
     (entry.resumed === undefined || entry.resumed === true)
   );
 }

@@ -15,7 +15,7 @@
 
 import { cpus } from "node:os";
 import { Worker } from "node:worker_threads";
-import { type JournalKeyInput, journalKey, type WorkflowJournalEntry } from "./journal.js";
+import { type JournalKeyInput, journalError, journalKey, type WorkflowJournalEntry } from "./journal.js";
 import { type CompiledSchema, compileJsonSchema } from "./json-schema.js";
 import { extractMeta, type WorkflowMeta } from "./meta.js";
 import type { WorkflowAgentEntry, WorkflowEntry } from "./progress.js";
@@ -35,6 +35,9 @@ export const WORKFLOW_NESTED_CAP = 256;
 
 /** How much of a prompt or result is kept for the UI. */
 const PREVIEW_LENGTH = 200;
+
+/** What a skipped call reports, on the card and in the journal alike. */
+const SKIPPED_BY_USER = "Skipped by user.";
 
 export class WorkflowRuntimeError extends Error {}
 
@@ -934,8 +937,8 @@ export async function runWorkflow(options: RunWorkflowOptions): Promise<Workflow
 
       /** A skip the user asked for, before the child ever started. */
       const settleSkipped = (extra: Partial<WorkflowAgentEntry>) => {
-        recordJournal?.({ index, key, ok: false, ...resumeMark });
-        emit([{ ...base, queuedAt, ...extra, state: "error", skipped: true, error: "Skipped by user." }]);
+        recordJournal?.({ index, key, ok: false, error: SKIPPED_BY_USER, ...resumeMark });
+        emit([{ ...base, queuedAt, ...extra, state: "error", skipped: true, error: SKIPPED_BY_USER }]);
         // `null`, exactly as a terminal failure gives — a skipped agent is one
         // the script's `.filter(Boolean)` was already written to survive.
         respond(callId, true, null);
@@ -1128,7 +1131,7 @@ export async function runWorkflow(options: RunWorkflowOptions): Promise<Workflow
           // Recorded as a failure rather than left out: a gap would be read as an
           // unchanged prefix on the next resume, silently skipping the retry this
           // whole mechanism exists to make cheap.
-          recordJournal?.({ index, key, ok: false, ...resumeMark });
+          recordJournal?.({ index, key, ok: false, error: journalError(result.error), ...resumeMark });
           // A dead agent is a null in the script, not a thrown error: Claude Code
           // scripts .filter(Boolean) rather than try/catch around every call.
           emit([

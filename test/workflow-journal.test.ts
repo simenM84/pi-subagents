@@ -179,7 +179,7 @@ describe("replay", () => {
     const failing = stubHost(() => (attempt++ === 1 ? { ok: false, error: "boom" } : { ok: true, text: "fine" }));
     await run(twoAgents, { host: failing.host, journal: first });
 
-    expect(first.entries[1]).toEqual({ index: 1, key: first.entries[1].key, ok: false });
+    expect(first.entries[1]).toEqual({ index: 1, key: first.entries[1].key, ok: false, error: "boom" });
 
     const second = stubHost(() => ({ ok: true, text: "retried" }));
     const result = await run(twoAgents, { host: second.host, journal: { entries: first.entries } });
@@ -187,6 +187,29 @@ describe("replay", () => {
     expect(result.value).toEqual(["fine", "retried"]);
     expect(result.replayedCount).toBe(1);
     expect(second.calls.map(c => c.prompt)).toEqual(["second"]);
+  });
+
+  it("records why a call failed, so a lost agent can be diagnosed afterwards", async () => {
+    // The entry used to say only `ok: false`. The error the card showed was gone
+    // with the session, so a run that spent real money on a dead agent left
+    // nothing naming the cause.
+    const first = recorder();
+    const failing = stubHost(() => ({ ok: false, error: "context length exceeded: 1180000 > 1048576" }));
+    await run(twoAgents, { host: failing.host, journal: first });
+
+    expect(first.entries[1].error).toBe("context length exceeded: 1180000 > 1048576");
+  });
+
+  it("keeps only the head of a long failure, and a message when there is none", async () => {
+    const first = recorder();
+    const long = stubHost(() => ({ ok: false, error: "x".repeat(5_000) }));
+    await run(twoAgents, { host: long.host, journal: first });
+    expect(first.entries[1].error).toHaveLength(2_001);
+
+    const silent = recorder();
+    const bare = stubHost(() => ({ ok: false } as WorkflowSpawnResult));
+    await run(twoAgents, { host: bare.host, journal: silent });
+    expect(silent.entries[1].error).toBe("Agent failed.");
   });
 
   it("re-records replayed calls, so a resume can itself be resumed", async () => {
